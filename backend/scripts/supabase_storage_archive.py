@@ -23,31 +23,42 @@ def digest(data: bytes) -> str:
 
 def list_objects(storage: SupabaseStorage) -> list[str]:
     url = f"{storage.base_url}/storage/v1/object/list/{storage.bucket}"
-    keys = []
-    offset = 0
-    while True:
-        try:
-            response = storage.client.post(
-                url,
-                json={
-                    "prefix": "",
-                    "limit": 1000,
-                    "offset": offset,
-                    "sortBy": {"column": "name", "order": "asc"},
-                },
-            )
-        except httpx.HTTPError as exc:
-            raise RuntimeError("Could not list Supabase Storage objects.") from exc
-        if response.is_error:
-            raise RuntimeError(f"Supabase Storage list failed (HTTP {response.status_code}).")
-        page = response.json()
-        for item in page:
-            key = item.get("name")
-            validate_storage_key(key)
-            keys.append(key)
-        offset += len(page)
-        if len(page) < 1000:
-            return keys
+    keys: list[str] = []
+
+    def walk(prefix: str) -> None:
+        offset = 0
+        while True:
+            try:
+                response = storage.client.post(
+                    url,
+                    json={
+                        "prefix": prefix,
+                        "limit": 1000,
+                        "offset": offset,
+                        "sortBy": {"column": "name", "order": "asc"},
+                    },
+                )
+            except httpx.HTTPError as exc:
+                raise RuntimeError("Could not list Supabase Storage objects.") from exc
+            if response.is_error:
+                raise RuntimeError(f"Supabase Storage list failed (HTTP {response.status_code}).")
+            page = response.json()
+            for item in page:
+                name = item.get("name")
+                if not isinstance(name, str):
+                    continue
+                if item.get("id") is None:
+                    walk(f"{prefix}{name}/")
+                    continue
+                key = f"{prefix}{name}"
+                validate_storage_key(key)
+                keys.append(key)
+            offset += len(page)
+            if len(page) < 1000:
+                return
+
+    walk("")
+    return keys
 
 
 def backup(storage: SupabaseStorage, output: Path) -> int:
@@ -55,7 +66,9 @@ def backup(storage: SupabaseStorage, output: Path) -> int:
     entries = []
     for key in list_objects(storage):
         data = storage.get(key)
-        (output / key).write_bytes(data)
+        target = output / key
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
         entries.append({"key": key, "bytes": len(data), "sha256": digest(data)})
     manifest = {
         "created_at": datetime.now().astimezone().isoformat(),

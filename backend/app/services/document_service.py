@@ -1,11 +1,12 @@
 import json
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.errors import AppError
-from app.db.models import Document, DocumentPage, ExtractedField
+from app.db.models import Document, DocumentPage, ExtractedField, ProcessingJob
 from app.schemas.documents import (
     DashboardStatsOut,
     DocumentDetailOut,
@@ -14,6 +15,8 @@ from app.schemas.documents import (
     HistoryOut,
     JobOut,
     PageOut,
+    ProcessingActivityOut,
+    ProcessingEventOut,
 )
 
 
@@ -152,5 +155,65 @@ def compute_dashboard(db: Session, user_id: str) -> DashboardStatsOut:
         auth_mode=settings.auth_mode,
         database_mode="postgresql" if settings.is_postgres else "sqlite_dev_fallback",
         storage_backend=settings.active_storage_backend,
+        processing_activity=compute_processing_activity(db, user_id, by_status),
     )
     return stats
+
+
+def _duration_seconds(job: ProcessingJob) -> float | None:
+    if not job.started_at or not job.finished_at:
+        return None
+    seconds = (job.finished_at - job.started_at).total_seconds()
+    return round(seconds, 2) if seconds >= 0 else None
+
+
+def compute_processing_activity(db: Session, user_id: str, by_status: dict[str, int]) -> ProcessingActivityOut:
+    """Real processing metrics derived only from this user's processing_jobs rows."""
+    rows = db.execute(
+        select(ProcessingJob, Document.filename, Document.ai_provider)
+        .join(Document, Document.id == ProcessingJob.document_id)
+        .where(Document.owner_id == user_id)
+        .order_by(ProcessingJob.created_at.desc())
+    ).all()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    succeeded = 0
+    failed = 0
+    processed_today = 0
+    durations: list[float] = []
+    recent: list[ProcessingEventOut] = []
+    for job, filename, ai_provider in rows:
+        if job.status not in ("succeeded", "failed"):
+            continue
+        if job.status == "succeeded":
+            succeeded += 1
+        else:
+            failed += 1
+        duration = _duration_seconds(job)
+        if job.status == "succeeded" and duration is not None:
+            durations.append(duration)
+        if job.finished_at and job.finished_at >= today_start:
+            processed_today += 1
+        if len(recent) < 5:
+            recent.append(
+                ProcessingEventOut(
+                    document_id=job.document_id,
+                    filename=filename,
+                    status=job.status,
+                    current_stage=job.current_stage,
+                    ai_provider=ai_provider,
+                    finished_at=(job.finished_at or job.updated_at).isoformat() + "Z",
+                    duration_seconds=duration,
+                )
+            )
+    finished_total = succeeded + failed
+    return ProcessingActivityOut(
+        processed_today=processed_today,
+        awaiting_review=by_status.get("review_required", 0),
+        average_processing_seconds=round(sum(durations) / len(durations), 2) if durations else None,
+        success_rate=round(succeeded / finished_total, 4) if finished_total else None,
+        succeeded_jobs=succeeded,
+        failed_jobs=failed,
+        recent_events=recent,
+    )

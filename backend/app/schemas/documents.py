@@ -95,6 +95,26 @@ class RetryResponse(BaseModel):
     job_id: str
 
 
+class ProcessingEventOut(BaseModel):
+    document_id: str
+    filename: str
+    status: str
+    current_stage: str
+    ai_provider: str | None = None
+    finished_at: str
+    duration_seconds: float | None = None
+
+
+class ProcessingActivityOut(BaseModel):
+    processed_today: int = 0
+    awaiting_review: int = 0
+    average_processing_seconds: float | None = None
+    success_rate: float | None = None
+    succeeded_jobs: int = 0
+    failed_jobs: int = 0
+    recent_events: list[ProcessingEventOut] = Field(default_factory=list)
+
+
 class DashboardStatsOut(BaseModel):
     total_documents: int
     by_status: dict[str, int]
@@ -109,3 +129,4 @@ class DashboardStatsOut(BaseModel):
     auth_mode: str
     database_mode: str
     storage_backend: str
+    processing_activity: ProcessingActivityOut = Field(default_factory=ProcessingActivityOut)

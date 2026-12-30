@@ -59,7 +59,7 @@ export default function Layout() {
   useEffect(() => {
     setMobileNavOpen(false);
     setPopover('');
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   const page = useMemo(() => {
     if (location.pathname.startsWith('/documents/')) return ['Document workspace', 'Extracted data, source evidence, and processing history'];

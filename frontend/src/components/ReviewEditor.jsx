@@ -115,7 +115,7 @@ export default function ReviewEditor({ document: doc, onUpdated }) {
                 </div>
               )}
               {editable && field.state !== 'verified' && (
-                <button type="button" className="btn btn-sm field-approve" disabled={saving} onClick={() => approveField(field)}>
+                <button type="button" className="btn btn-sm field-approve" disabled={saving || (field.state === 'missing' && !(typeof value === 'string' && value.trim()))} onClick={() => approveField(field)}>
                   <Check size={14} />{edited ? 'Save & verify field' : 'Verify field'}
                 </button>
               )}

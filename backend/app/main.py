@@ -17,8 +17,7 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging()
-    if settings.app_env == "production" and settings.auth_mode == "local":
-        raise RuntimeError("APP_ENV=production requires AUTH_MODE=supabase; local dev authentication is not allowed in production.")
+    settings.validate_production()
     init_db()
     start_worker()
     logger.info("application_started", extra={"auth_mode": settings.auth_mode, "db": settings.database_url.split("://")[0]})

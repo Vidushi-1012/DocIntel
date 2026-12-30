@@ -1,5 +1,6 @@
 import hashlib
-import uuid
+import logging
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import Response
@@ -9,16 +10,29 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.core.config import settings
 from app.core.errors import AppError
-from app.db.models import Document, ExtractedField, ProcessingJob, User, VerificationHistory, utcnow
+from app.db.models import Document, ExtractedField, ProcessingJob, User, VerificationHistory, new_id, utcnow
 from app.schemas.documents import DocumentDetailOut, DocumentOut, ReviewSubmission, RetryResponse, UploadResponse
 from app.services.document_service import get_owned_document, serialize_document
 from app.services.file_validation import validate_upload
 from app.services.pdf_service import render_page_png
 from app.services.worker import create_job
+from app.storage.base import build_storage_key
 from app.storage.factory import get_storage
 
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+logger = logging.getLogger(__name__)
+
+
+def _effective_value(field: ExtractedField) -> str | None:
+    """Return the first non-blank stored value, or None if the field is missing."""
+    for value in (field.verified_value, field.ai_value):
+        if value is None:
+            continue
+        cleaned = value.strip() if isinstance(value, str) else value
+        if cleaned != "" and cleaned is not None:
+            return cleaned
+    return None
 
 
 @router.post("/upload", response_model=UploadResponse, status_code=202)
@@ -42,22 +56,32 @@ async def upload_document(
             message="This exact file was already uploaded; returning the existing document.",
         )
 
-    ext = validated.extension
-    key = f"{uuid.uuid4().hex}{ext}"
-    get_storage().put(key, validated.data)
-    doc = Document(
-        owner_id=user.id,
-        filename=validated.filename,
-        storage_key=key,
-        content_type=validated.content_type,
-        size_bytes=len(validated.data),
-        sha256=digest,
-        status="uploaded",
-    )
-    db.add(doc)
-    db.commit()
-    db.refresh(doc)
-    job = create_job(db, doc)
+    doc_id = new_id()
+    key = build_storage_key(user.id, doc_id, validated.filename, validated.extension)
+    storage = get_storage()
+    storage.put(key, validated.data)
+    try:
+        doc = Document(
+            id=doc_id,
+            owner_id=user.id,
+            filename=validated.filename,
+            storage_key=key,
+            content_type=validated.content_type,
+            size_bytes=len(validated.data),
+            sha256=digest,
+            status="uploaded",
+        )
+        db.add(doc)
+        db.commit()
+        db.refresh(doc)
+        job = create_job(db, doc)
+    except Exception:
+        db.rollback()
+        try:
+            storage.delete(key)
+        except Exception as cleanup_exc:
+            logger.warning("upload_storage_cleanup_failed", extra={"storage_key": key, "error": str(cleanup_exc)})
+        raise
     return UploadResponse(
         document=serialize_document(db, doc),  # type: ignore[arg-type]
         job_id=job.id,
@@ -84,11 +108,15 @@ def get_document(document_id: str, db: Session = Depends(get_db), user=Depends(g
 def download_document(document_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)) -> Response:
     doc = get_owned_document(db, user.id, document_id)
     data = get_storage().get(doc.storage_key)
-    safe_name = doc.filename.replace('"', "_").replace("\r", "").replace("\n", "")
+    safe_name = doc.filename.replace('"', "_").replace("\r", "").replace("\n", "") or "document"
+    ascii_name = safe_name.encode("ascii", "ignore").decode("ascii").strip() or "document"
+    disposition = f'attachment; filename="{ascii_name}"'
+    if safe_name != ascii_name:
+        disposition += f"; filename*=UTF-8''{quote(safe_name, safe='')}"
     return Response(
         content=data,
         media_type=doc.content_type,
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+        headers={"Content-Disposition": disposition},
     )
 
 
@@ -113,9 +141,22 @@ def preview_document(
 def delete_document(document_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)) -> Response:
     doc = get_owned_document(db, user.id, document_id)
     key = doc.storage_key
-    db.delete(doc)
-    db.commit()
-    get_storage().delete(key)
+    storage = get_storage()
+    try:
+        data = storage.get(key)
+        storage.delete(key)
+    except Exception as exc:
+        raise AppError(502, "STORAGE_DELETE_FAILED", "Could not remove the stored file. Please try again.") from exc
+    try:
+        db.delete(doc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:
+            storage.put(key, data)
+        except Exception as restore_exc:
+            logger.error("delete_storage_restore_failed", extra={"storage_key": key, "error": str(restore_exc)})
+        raise
     return Response(status_code=204)
 
 
@@ -166,12 +207,18 @@ def submit_review(
         changed = new_value is not None and new_value != field.ai_value and new_value != field.verified_value
         if changed:
             field.verified_value = new_value
-        elif item.approve and field.verified_value is None and field.ai_value is not None:
-            field.verified_value = field.ai_value
+        effective = _effective_value(field)
         if item.approve:
-            field.state = "verified"
-            field.validation_note = None
-        status_label = "corrected" if changed else ("approved" if item.approve else "reviewed")
+            if effective is not None:
+                if field.verified_value is None:
+                    field.verified_value = effective
+                field.state = "verified"
+                field.validation_note = None
+            else:
+                # Never mark a blank or missing field as verified.
+                field.verified_value = None
+                field.state = "missing"
+        status_label = "corrected" if changed else ("approved" if item.approve and effective is not None else "reviewed")
         db.add(VerificationHistory(
             document_id=doc.id,
             extracted_field_id=field.id,
@@ -185,10 +232,15 @@ def submit_review(
 
     if payload.approve_document:
         for field in fields.values():
-            if field.verified_value is None and field.ai_value is not None:
-                field.verified_value = field.ai_value
-            field.state = "verified"
-            field.validation_note = None
+            effective = _effective_value(field)
+            if effective is not None:
+                if field.verified_value is None:
+                    field.verified_value = effective
+                field.state = "verified"
+                field.validation_note = None
+            else:
+                field.verified_value = None
+                field.state = "missing"
         doc.status = "verified"
         doc.verified_at = utcnow()
         db.add(VerificationHistory(

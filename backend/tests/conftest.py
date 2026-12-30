@@ -27,10 +27,17 @@ from app.services.worker import run_pending_jobs  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def fresh_db():
+    # Auth rate limiters are process-global; each test starts from a clean window.
+    from app.api.routes.auth import login_failure_limiter, login_ip_limiter, register_limiter
+
+    for limiter in (register_limiter, login_ip_limiter, login_failure_limiter):
+        limiter.reset()
     Base.metadata.drop_all(bind=engine)
     init_db(engine)
     yield
     Base.metadata.drop_all(bind=engine)
+    for limiter in (register_limiter, login_ip_limiter, login_failure_limiter):
+        limiter.reset()
 
 
 @pytest.fixture

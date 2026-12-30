@@ -17,7 +17,9 @@ PLACEHOLDERS = {
     "replace-with-a-long-random-local-secret",
     "replace-with-supabase-anon-key",
     "replace-with-supabase-jwt-secret",
+    "replace-with-supabase-service-role-key",
     "replace-with-private-bucket-name",
+    "https://<project-ref>.supabase.co",
 }
 
 
@@ -63,6 +65,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./backend/data/dev.db"
 
     auth_mode: Literal["local", "supabase"] = "local"
+    # Existing deployments created accounts in the local users table with PBKDF2
+    # hashes. Opt in explicitly to keep local auth enabled in production.
+    allow_local_auth_in_production: bool = False
     local_jwt_secret: str = "dev-only-change-me-in-env"
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
@@ -99,7 +104,25 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [o.strip() for o in self.app_cors_origins.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.app_cors_origins.split(",") if o.strip()]
+
+    def validate_production(self) -> None:
+        """Fail fast if a production deployment could persist to SQLite/local disk."""
+        if self.app_env != "production":
+            return
+        if not self.is_postgres:
+            raise RuntimeError("APP_ENV=production requires a PostgreSQL DATABASE_URL (Supabase); SQLite is development-only.")
+        if self.active_storage_backend != "supabase" or not self.has_supabase_storage_config:
+            raise RuntimeError("APP_ENV=production requires STORAGE_BACKEND=supabase with SUPABASE_URL and SUPABASE_SECRET_KEY; local disk or S3 storage is not allowed.")
+        if self.auth_mode == "local" and not self.allow_local_auth_in_production:
+            raise RuntimeError(
+                "APP_ENV=production requires AUTH_MODE=supabase. "
+                "Set ALLOW_LOCAL_AUTH_IN_PRODUCTION=true only to keep existing local-hashed accounts working."
+            )
+        if self.auth_mode == "supabase" and not self.has_supabase_jwt_secret:
+            raise RuntimeError("APP_ENV=production with AUTH_MODE=supabase requires SUPABASE_JWT_SECRET.")
+        if "*" in self.cors_origins:
+            raise RuntimeError("APP_ENV=production requires explicit APP_CORS_ORIGINS (wildcard '*' is not allowed).")
 
     @property
     def has_gemini_key(self) -> bool:
@@ -178,6 +201,7 @@ def get_settings() -> Settings:
             "LOCAL_JWT_SECRET must be at least 32 characters. "
             "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
         )
+    s.validate_production()
     return s
 
 

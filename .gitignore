@@ -20,7 +20,18 @@ dist/
 # Local private document storage and dev database
 backend/data/
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
 *.sqlite3
+
+# Deployment / tooling artifacts
+.vercel/
+playwright-report/
+test-results/
+blob-report/
+*.tsbuildinfo
 
 # OS / editor
 .DS_Store

@@ -66,7 +66,6 @@ export default function DocumentDetail() {
   if (error || !doc) return <div className="stack"><div className="error-panel" role="alert">{error || 'Document could not be found.'}</div><button className="btn" onClick={() => navigate('/documents')}><ArrowLeft size={14} />Back to documents</button></div>;
 
   const processingMethod = doc.ai_provider === 'gemini' ? 'Gemini extraction' : 'Local extraction fallback';
-  const staleQuotaError = /openai|insufficient_quota|credit_balance_exhausted/i.test(doc.error_message || '');
   const pageCount = doc.pages?.length || doc.page_count || 1;
 
   return (
@@ -85,8 +84,7 @@ export default function DocumentDetail() {
             {doc.status === 'failed' && <button type="button" className="btn btn-sm btn-primary" onClick={retry}><RotateCcw size={14} />Retry processing</button>}
           </div>
         </div>
-        {doc.error_message && staleQuotaError && <div className="warn-banner" style={{ marginTop: 16 }}><strong>Previous processing did not complete.</strong><span>Retry to process this document with the configured provider and fallback.</span></div>}
-        {doc.error_message && !staleQuotaError && <div className="error-panel" role="alert" style={{ marginTop: 16 }}><strong>{doc.failure_stage || 'Processing'} failed:</strong> {formatError(doc.error_message)}</div>}
+        {doc.error_message && <div className="error-panel" role="alert" style={{ marginTop: 16 }}><strong>{doc.failure_stage || 'Processing'} failed:</strong> {formatError(doc.error_message)}</div>}
         {doc.ai_provider && doc.ai_provider !== 'gemini' && <div className="warn-banner" style={{ marginTop: 12 }}><ShieldCheck size={16} /><span><strong>Local extraction fallback.</strong> The fields below require human confirmation. The fallback is not Gemini extraction.</span></div>}
       </section>
 
@@ -104,7 +102,7 @@ export default function DocumentDetail() {
       {tab === 'pages' && (
         <div className="stack">
           {!doc.pages?.length ? <div className="card"><div className="empty-state"><FileText size={21} /><h3>No page text available</h3></div></div> : doc.pages.map((page) => (
-            <article className="card" key={page.id}>
+            <article className="card" key={page.page_number}>
               <div className="card-heading" style={{ marginBottom: 13 }}>
                 <div><h2 className="section-title">Page {page.page_number}</h2><p className="section-subtitle">Method: {page.extraction_method}{page.ocr_confidence != null ? ` · OCR confidence ${Math.round(page.ocr_confidence * 100)}%` : ''}</p></div>
                 <button type="button" className="btn btn-sm" onClick={() => { setPreviewPage(page.page_number); changeTab('fields'); }}>View source page</button>

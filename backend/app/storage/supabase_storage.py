@@ -31,7 +31,7 @@ class SupabaseStorage(StorageBackend):
     def _object_url(self, key: str, *, authenticated: bool = False) -> str:
         validate_storage_key(key)
         bucket = quote(self.bucket, safe="")
-        object_key = quote(key, safe="._-")
+        object_key = quote(key, safe="._-/")
         route = "authenticated/" if authenticated else ""
         return f"{self.base_url}/storage/v1/object/{route}{bucket}/{object_key}"
 
@@ -92,7 +92,7 @@ class SupabaseStorage(StorageBackend):
     def exists(self, key: str) -> bool:
         try:
             validate_storage_key(key)
-            url = f"{self.base_url}/storage/v1/object/info/{quote(self.bucket, safe='')}/{quote(key, safe='._-')}"
+            url = f"{self.base_url}/storage/v1/object/info/{quote(self.bucket, safe='')}/{quote(key, safe='._-/')}"
             response = self.client.get(url)
         except (httpx.HTTPError, OSError) as exc:
             raise AppError(503, "STORAGE_UNAVAILABLE", "Supabase Storage could not be reached.") from exc

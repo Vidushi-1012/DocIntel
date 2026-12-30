@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowRight, BadgeCheck, BarChart3, Clock3, FileText, Plus, RefreshCw, Sparkles } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Activity, AlertCircle, ArrowRight, BadgeCheck, BarChart3, Clock3, FileText, Plus, RefreshCw } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import client, { apiError } from '../api/client';
 import EmptyState from '../components/EmptyState';
 import MetricCard from '../components/MetricCard';
@@ -30,6 +30,15 @@ function activityFor(documents, days) {
     if (Number.isFinite(date.getTime()) && index >= 0 && index < bins.length) bins[index].count += 1;
   });
   return bins;
+}
+
+function formatDuration(seconds) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return '—';
+  const value = Number(seconds);
+  if (value < 60) return `${value < 10 ? value.toFixed(1) : Math.round(value)}s`;
+  const minutes = Math.floor(value / 60);
+  const remainder = Math.round(value % 60);
+  return `${minutes}m ${remainder}s`;
 }
 
 function rangeCount(documents, days, offsetDays = 0) {
@@ -97,6 +106,7 @@ export default function Dashboard() {
   const uploadTrend = uploadDelta === 0 ? null : { direction: uploadDelta < 0 ? 'down' : 'up', label: `${Math.abs(uploadDelta)} vs prior` };
   const totalByStatus = STATUS_ORDER.reduce((sum, status) => sum + (byStatus[status] || 0), 0);
   const recent = stats.recent_uploads || [];
+  const activityStats = stats.processing_activity || {};
 
   return (
     <div className="stack">
@@ -175,12 +185,35 @@ export default function Dashboard() {
             ))}
           </section>
           <section className="card">
-            <div className="card-heading"><span className="metric-icon tone-purple"><Sparkles size={17} /></span><span className="badge badge-subtle badge-plain">{stats.ai_mode === 'gemini' ? 'Gemini' : 'Local fallback'}</span></div>
-            <h2 className="section-title" style={{ marginTop: 12 }}>Processing insights</h2>
-            <p className="section-subtitle">Live system configuration reported by your backend.</p>
-            <div className="settings-row"><span className="settings-row-label">Extraction</span><span className="settings-row-value">{stats.ai_mode === 'gemini' ? 'Gemini AI' : 'Local extraction fallback'}</span></div>
-            <div className="settings-row"><span className="settings-row-label">Database</span><span className="small-code">{stats.database_mode || 'Not reported'}</span></div>
-            <div className="settings-row"><span className="settings-row-label">Storage</span><span className="small-code">{stats.storage_backend || 'Not reported'}</span></div>
+            <div className="card-heading">
+              <div><h2 className="section-title">Processing activity</h2><p className="section-subtitle">Completed processing runs from your workspace</p></div>
+              <span className="metric-icon tone-purple"><Activity size={17} /></span>
+            </div>
+            <div className="activity-metrics">
+              <div className="activity-metric"><span className="activity-metric-value">{activityStats.processed_today ?? 0}</span><span className="activity-metric-label">Processed today</span></div>
+              <div className="activity-metric"><span className="activity-metric-value">{activityStats.awaiting_review ?? byStatus.review_required ?? 0}</span><span className="activity-metric-label">Awaiting review</span></div>
+              <div className="activity-metric"><span className="activity-metric-value">{formatDuration(activityStats.average_processing_seconds)}</span><span className="activity-metric-label">Avg. processing time</span></div>
+              <div className="activity-metric"><span className="activity-metric-value">{activityStats.success_rate === null || activityStats.success_rate === undefined ? '—' : `${Math.round(activityStats.success_rate * 100)}%`}</span><span className="activity-metric-label">Processing success rate</span></div>
+            </div>
+            {(activityStats.recent_events || []).length > 0 ? (
+              <div className="activity-events">
+                {activityStats.recent_events.slice(0, 4).map((event) => (
+                  <Link className="list-item row activity-event" key={`${event.document_id}-${event.finished_at}`} to={`/documents/${event.document_id}`}>
+                    <div className="account-copy" style={{ flex: 1 }}>
+                      <span className="file-title">{event.filename}</span>
+                      <span className="file-subtitle">
+                        {formatDate(event.finished_at)}
+                        {event.duration_seconds !== null && event.duration_seconds !== undefined ? ` · ${formatDuration(event.duration_seconds)}` : ''}
+                        {event.ai_provider ? ` · ${event.ai_provider === 'gemini' ? 'Gemini' : 'Local fallback'}` : ''}
+                      </span>
+                    </div>
+                    <StatusBadge status={event.status} subtle />
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="small muted" style={{ margin: '12px 0 0' }}>No completed processing runs yet. Metrics appear after your first document finishes processing.</p>
+            )}
             {(stats.processing_documents || []).length > 0 && <p className="small muted" style={{ margin: '10px 0 0' }}>{stats.processing_documents.length} document(s) currently processing.</p>}
           </section>
           {(stats.failed_documents || []).length > 0 && (

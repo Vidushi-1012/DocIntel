@@ -1,0 +1,91 @@
+# Render Blueprint (Docker): FastAPI web service + dedicated DB-backed worker.
+# Both services build from the same repository Dockerfile and image. No secrets
+# are stored in this file: Render prompts for `sync: false` values on the first
+# Blueprint sync and copies them to the worker via `fromService`.
+# The API and worker share the existing Supabase PostgreSQL database, the
+# existing private Supabase Storage bucket and the Gemini configuration. No new
+# database, bucket or other resource is provisioned here.
+# See DEPLOYMENT.md for the complete deployment steps.
+
+envVarGroups:
+  - name: docintel-production-config
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: AUTH_MODE
+        value: local
+      # Existing accounts were created with local PBKDF2 password hashes.
+      # Explicit opt-in keeps those accounts working without a new auth system.
+      - key: ALLOW_LOCAL_AUTH_IN_PRODUCTION
+        value: "true"
+      - key: STORAGE_BACKEND
+        value: supabase
+      - key: SUPABASE_STORAGE_BUCKET
+        value: invoice-documents
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: WORKER_POLL_SECONDS
+        value: "2"
+      - key: WORKER_MAX_ATTEMPTS
+        value: "3"
+      # One generated secret shared by both services; tokens stay valid across deploys.
+      - key: LOCAL_JWT_SECRET
+        generateValue: true
+
+services:
+  - type: web
+    name: docintel-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # API command: binds 0.0.0.0 and uses Render's PORT (default 10000).
+    dockerCommand: sh backend/start_api.sh
+    healthCheckPath: /api/health
+    envVars:
+      - fromGroup: docintel-production-config
+      - key: WORKER_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APP_CORS_ORIGINS
+        sync: false
+
+  - type: worker
+    name: docintel-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Worker command overrides the container's default API command.
+    dockerCommand: python backend/app/worker_main.py
+    envVars:
+      - fromGroup: docintel-production-config
+      - key: WORKER_ENABLED
+        value: "true"
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: docintel-api
+          envVarKey: DATABASE_URL
+      - key: SUPABASE_URL
+        fromService:
+          type: web
+          name: docintel-api
+          envVarKey: SUPABASE_URL
+      - key: SUPABASE_SECRET_KEY
+        fromService:
+          type: web
+          name: docintel-api
+          envVarKey: SUPABASE_SECRET_KEY
+      - key: GEMINI_API_KEY
+        fromService:
+          type: web
+          name: docintel-api
+          envVarKey: GEMINI_API_KEY

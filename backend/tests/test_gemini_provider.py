@@ -224,6 +224,42 @@ def test_local_fallback_extracts_gst_invoice_fields():
     assert decision.state == "missing"
 
 
+def test_local_fallback_label_matching_ignores_supplier_gstin_and_taxable_value():
+    from app.services import ai_provider
+    from app.services.pdf_service import PageContent
+
+    text = "\n".join(
+        [
+            "TAX INVOICE",
+            "NORTHSTAR OFFICE SUPPLIES",
+            "Supplier GSTIN: 07AABCN4821Q1Z5",
+            "Bill To: BLUEPEAK CONSULTING LLP",
+            "Customer GSTIN: 09AAEFB1298L1Z2",
+            "Invoice No: NS/2026-27/104",
+            "Invoice Date: 18-Dec-2026",
+            "Description: Office stationery Qty 30 @ 1,215.00 36,450.00",
+            "Taxable Value: 36,450.00",
+            "IGST @ 16.8%: 6,126.00",
+            "Grand Total: 42,576.00",
+        ]
+    )
+    result = ai_provider._local_extract([PageContent(page_number=1, text=text, extraction_method="embedded_text")])
+    values = {k: v.value for k, v in result.fields.items()}
+    assert result.provider == "local_fallback"
+    assert values["vendor_name"] == "NORTHSTAR OFFICE SUPPLIES"
+    assert values["customer_name"] == "BLUEPEAK CONSULTING LLP"
+    assert values["invoice_number"] == "NS/2026-27/104"
+    assert values["invoice_date"] == "18-Dec-2026"
+    assert values["supplier_gstin"] == "07AABCN4821Q1Z5"
+    assert values["customer_gstin"] == "09AAEFB1298L1Z2"
+    assert values["taxable_value"] == "36,450.00"
+    assert values["igst"] == "6,126.00"
+    assert values["tax_amount"] == "6,126.00"
+    assert values["total_amount"] == "42,576.00"
+    assert values["cgst"] is None and values["sgst"] is None
+    assert values["due_date"] is None and values["currency"] is None
+
+
 @pytest.mark.skipif(os.environ.get("RUN_LIVE_GEMINI_TEST") != "1", reason="Set RUN_LIVE_GEMINI_TEST=1 to call the live Gemini API")
 def test_live_gemini_extraction(monkeypatch):
     from app.core.config import settings

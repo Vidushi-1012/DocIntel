@@ -29,7 +29,11 @@ def sanitize_filename(name: str) -> str:
     base = re.sub(r"\s+", " ", base).strip(" .")
     if not base:
         raise AppError(400, "INVALID_FILENAME", "Filename is empty or invalid.")
-    return base[:180]
+    if len(base) <= 180:
+        return base
+    stem, ext = base.rsplit(".", 1) if "." in base else (base, "")
+    suffix = f".{ext}" if ext else ""
+    return stem[: 180 - len(suffix)].rstrip(" .") + suffix
 
 
 def validate_upload(filename: str, content_type: str | None, data: bytes) -> ValidatedUpload:

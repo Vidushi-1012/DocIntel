@@ -1,0 +1,14 @@
+# Only the frontend is needed for the Vercel build.
+.venv/
+backend/
+.git/
+.github/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+*.pdf
+playwright-report/
+test-results/

@@ -1,0 +1,56 @@
+# Local Docker test stack for the shared DocIntel backend image.
+#
+# - Uses externally supplied environment configuration; no credentials are
+#   stored in this file. Copy .env.example to .env.docker (git-ignored) or point
+#   DOCINTEL_ENV_FILE at another local env file, then fill in real values.
+# - Does NOT create a database or storage service. Provide the existing external
+#   DATABASE_URL / storage configuration through the env file. With
+#   APP_ENV=production the application production guard still rejects SQLite and
+#   local/S3 storage at startup.
+# - Intentionally declares NO volumes or host bind mounts, so containers can
+#   never read, overwrite or delete the existing backend/data directory on the
+#   host. Stopping/removing the containers deletes only ephemeral container data.
+# - Both services build from the same Dockerfile and run the same image.
+
+name: docintel-local
+
+x-docintel-backend: &docintel-backend
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: docintel-backend:local
+  env_file:
+    - ${DOCINTEL_ENV_FILE:-.env.docker}
+  init: true
+  restart: "no"
+  stop_grace_period: 30s
+
+services:
+  api:
+    <<: *docintel-backend
+    environment:
+      PORT: "10000"
+      WORKER_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${DOCINTEL_API_PORT:-10000}:10000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/api/health', timeout=4)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    <<: *docintel-backend
+    # Overrides the image CMD; same image, separate worker process.
+    command: ["python", "backend/app/worker_main.py"]
+    environment:
+      WORKER_ENABLED: "true"
+    healthcheck:
+      disable: true

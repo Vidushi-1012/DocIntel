@@ -206,32 +206,63 @@ def _find_first(lines: list[_Line], pattern: re.Pattern, group: int = 1) -> tupl
     return None, None, None
 
 
+def _label_remainder(line_text: str, label: str) -> tuple[bool, str]:
+    """Return (matched, value_text) when `line_text` is a label line for `label`.
+
+    A label at the start of the line is only treated as that label when the text
+    between it and the separator is empty or a rate/percentage marker such as
+    ``@ 16.8%``. This stops "Supplier GSTIN: ..." from being read as a supplier
+    name and "Taxable Value: ..." from being read as a tax amount.
+    """
+    stripped = line_text.strip()
+    low = stripped.lower()
+    lab = label.lower()
+    if low == lab:
+        return True, ""
+    if low.startswith(lab):
+        remainder = stripped[len(lab):]
+        if remainder and not remainder[0].isspace() and remainder[0] not in ":@-":
+            return False, ""
+        sep = re.search(r"[:\-]", remainder)
+        if sep:
+            between = remainder[: sep.start()]
+            if re.fullmatch(r"[\s@%().,0-9]*", between):
+                return True, remainder[sep.end():].strip()
+            return False, ""
+        if not remainder.strip():
+            return True, ""
+        return False, ""
+    match = re.search(rf"\b{re.escape(lab)}\s*[:\-]\s*", line_text, flags=re.IGNORECASE)
+    if match:
+        return True, line_text[match.end():].strip()
+    return False, ""
+
+
 def _find_after_label(lines: list[_Line], labels: tuple[str, ...], value_pattern: re.Pattern | None = None) -> tuple[str | None, str | None, int | None]:
     for idx, line in enumerate(lines):
-        low = line.text.lower()
         for label in labels:
-            if low.startswith(label) or re.search(rf"\b{re.escape(label)}\s*[:\-]", low):
-                has_separator = bool(re.search(r"[:\-]", line.text))
-                rest = re.sub(r"^[^:]*[:\-]\s*", "", line.text, flags=re.IGNORECASE).strip() if has_separator else ""
-                if not rest and idx + 1 < len(lines) and len(lines[idx + 1].text) < 120:
-                    nxt = lines[idx + 1]
-                    candidate = nxt.text[:200]
-                    if _is_placeholder(candidate):
-                        continue
-                    if value_pattern:
-                        match = value_pattern.search(candidate)
-                        if match:
-                            return match.group(0).strip(), line.text[:300], nxt.page
-                        continue
-                    return candidate, line.text[:300], nxt.page
-                if not rest or _is_placeholder(rest):
+            matched, rest = _label_remainder(line.text, label)
+            if not matched:
+                continue
+            if not rest and idx + 1 < len(lines) and len(lines[idx + 1].text) < 120:
+                nxt = lines[idx + 1]
+                candidate = nxt.text[:200]
+                if _is_placeholder(candidate):
                     continue
                 if value_pattern:
-                    match = value_pattern.search(rest)
+                    match = value_pattern.search(candidate)
                     if match:
-                        return match.group(0).strip(), line.text[:300], line.page
+                        return match.group(0).strip(), line.text[:300], nxt.page
                     continue
-                return rest[:200], line.text[:300], line.page
+                return candidate, line.text[:300], nxt.page
+            if not rest or _is_placeholder(rest):
+                continue
+            if value_pattern:
+                match = value_pattern.search(rest)
+                if match:
+                    return match.group(0).strip(), line.text[:300], line.page
+                continue
+            return rest[:200], line.text[:300], line.page
     return None, None, None
 
 
@@ -364,7 +395,7 @@ def _local_extract(pages: list[PageContent]) -> ExtractionResult:
             if any(c is not None for c in components):
                 evidence_field = next((fields[n] for n in ("cgst", "sgst", "igst") if fields[n].evidence_text), None)
                 fields["tax_amount"] = ExtractedFieldValue(
-                    value=f"{sum(c for c in components if c is not None):.2f}",
+                    value=f"{sum(c for c in components if c is not None):,.2f}",
                     confidence=conf,
                     evidence_text=evidence_field.evidence_text if evidence_field else None,
                     evidence_page=evidence_field.evidence_page if evidence_field else None,
