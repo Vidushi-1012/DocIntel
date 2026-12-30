@@ -328,7 +328,7 @@ Production database migrations, storage permissions, worker connectivity and per
 | Category | Full-Stack Development / Artificial Intelligence |
 | Architecture | Modular Document Processing Platform |
 | AI Provider | Google Gemini |
-| Repository | [GitHub Repository](YOUR_GITHUB_REPOSITORY_URL) |
+| Repository | [GitHub Repository](https://github.com/Vidushi-1012/DocIntel/) |
 | Live Demo | [View Application](YOUR_DEPLOYED_FRONTEND_URL) |
 
 ---
