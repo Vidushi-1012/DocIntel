@@ -35,7 +35,7 @@ Users can upload documents, extract structured information, review AI-generated 
 
 DocIntel follows a modular architecture separating the frontend, backend API, document processing engine and data storage.
 
-![DocIntel System Architecture](docs/architecture.png)
+![DocIntel System Architecture](docs/screenshots/architecture.png)
 
 ### Architecture Components
 
