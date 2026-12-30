@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -30,6 +32,27 @@ class Citation(BaseModel):
     page_number: int
     supporting_passage: str
     score: float
+    # verified_field | extracted_field | calculated | unavailable | document
+    evidence_type: str | None = None
+    field_name: str | None = None
+    label: str | None = None
+    value: str | None = None
+    chunk_index: int | None = None
+
+
+FactStatus = Literal["verified", "extracted", "calculated", "unavailable", "document"]
+AnswerStatus = Literal["answered", "calculated", "unavailable", "insufficient_evidence"]
+
+
+class AnswerFact(BaseModel):
+    label: str
+    value: str
+    status: FactStatus
+    document_id: str | None = None
+    document_name: str | None = None
+    page_number: int | None = None
+    evidence: str | None = None
+    note: str | None = None
 
 
 class AskRequest(BaseModel):
@@ -45,3 +68,5 @@ class AskResponse(BaseModel):
     abstained: bool
     mode: str
     disclaimer: str | None = None
+    answer_status: AnswerStatus = "answered"
+    facts: list[AnswerFact] = Field(default_factory=list)
