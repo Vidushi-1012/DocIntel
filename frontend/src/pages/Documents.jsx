@@ -141,7 +141,7 @@ export default function Documents() {
         onUploadProgress: (event) => { if (event.total) setUploadProgress(Math.round(event.loaded / event.total * 100)); },
       });
       toast(response.data.duplicate ? 'Duplicate file detected; opening the existing document.' : 'Upload accepted and queued for processing.', response.data.duplicate ? 'info' : 'success');
-      if (response.data.duplicate && response.data.id) navigate(`/documents/${response.data.id}`);
+      if (response.data.duplicate && response.data.document?.id) navigate(`/documents/${response.data.document.id}`);
       await load();
     } catch (err) {
       const message = apiError(err);

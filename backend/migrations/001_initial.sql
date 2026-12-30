@@ -6,15 +6,15 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS users (
-    id UUID PRIMARY KEY,
+    id VARCHAR(36) PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS documents (
-    id UUID PRIMARY KEY,
-    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id VARCHAR(36) PRIMARY KEY,
+    owner_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     filename TEXT NOT NULL,
     storage_key TEXT NOT NULL UNIQUE,
     content_type TEXT NOT NULL,
@@ -35,8 +35,8 @@ CREATE INDEX IF NOT EXISTS ix_documents_owner_status ON documents (owner_id, sta
 CREATE INDEX IF NOT EXISTS ix_documents_sha256 ON documents (sha256);
 
 CREATE TABLE IF NOT EXISTS document_pages (
-    id UUID PRIMARY KEY,
-    document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    id VARCHAR(36) PRIMARY KEY,
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     page_number INTEGER NOT NULL,
     text TEXT NOT NULL DEFAULT '',
     extraction_method TEXT NOT NULL DEFAULT 'embedded_text',
@@ -45,8 +45,8 @@ CREATE TABLE IF NOT EXISTS document_pages (
 );
 
 CREATE TABLE IF NOT EXISTS processing_jobs (
-    id UUID PRIMARY KEY,
-    document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    id VARCHAR(36) PRIMARY KEY,
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','succeeded','failed')),
     current_stage TEXT NOT NULL DEFAULT 'queued',
     completed_stages TEXT NOT NULL DEFAULT '[]',
@@ -67,8 +67,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_active_job_per_document
     ON processing_jobs (document_id) WHERE status IN ('queued', 'running');
 
 CREATE TABLE IF NOT EXISTS extracted_fields (
-    id UUID PRIMARY KEY,
-    document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    id VARCHAR(36) PRIMARY KEY,
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     field_name TEXT NOT NULL,
     label TEXT NOT NULL,
     ai_value TEXT,
@@ -86,22 +86,22 @@ CREATE TABLE IF NOT EXISTS extracted_fields (
 );
 
 CREATE TABLE IF NOT EXISTS verification_history (
-    id UUID PRIMARY KEY,
-    document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    extracted_field_id UUID REFERENCES extracted_fields(id) ON DELETE SET NULL,
+    id VARCHAR(36) PRIMARY KEY,
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    extracted_field_id VARCHAR(36) REFERENCES extracted_fields(id) ON DELETE SET NULL,
     field_name TEXT NOT NULL,
     original_ai_value TEXT,
     corrected_value TEXT,
     confidence DOUBLE PRECISION,
     verification_status TEXT NOT NULL,
-    changed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    changed_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_verification_history_document ON verification_history (document_id);
 
 CREATE TABLE IF NOT EXISTS document_chunks (
-    id UUID PRIMARY KEY,
-    document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    id VARCHAR(36) PRIMARY KEY,
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     page_number INTEGER NOT NULL,
     chunk_index INTEGER NOT NULL,
     content TEXT NOT NULL,
@@ -126,29 +126,29 @@ ALTER TABLE document_chunks ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS documents_owner_all ON documents;
 CREATE POLICY documents_owner_all ON documents FOR ALL TO authenticated
-    USING (owner_id = auth.uid()) WITH CHECK (owner_id = auth.uid());
+    USING (owner_id = auth.uid()::text) WITH CHECK (owner_id = auth.uid()::text);
 
 DROP POLICY IF EXISTS pages_owner_all ON document_pages;
 CREATE POLICY pages_owner_all ON document_pages FOR ALL TO authenticated
-    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()))
-    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()));
+    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text))
+    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text));
 
 DROP POLICY IF EXISTS jobs_owner_all ON processing_jobs;
 CREATE POLICY jobs_owner_all ON processing_jobs FOR ALL TO authenticated
-    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()))
-    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()));
+    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text))
+    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text));
 
 DROP POLICY IF EXISTS fields_owner_all ON extracted_fields;
 CREATE POLICY fields_owner_all ON extracted_fields FOR ALL TO authenticated
-    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()))
-    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()));
+    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text))
+    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text));
 
 DROP POLICY IF EXISTS history_owner_all ON verification_history;
 CREATE POLICY history_owner_all ON verification_history FOR ALL TO authenticated
-    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()))
-    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()));
+    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text))
+    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text));
 
 DROP POLICY IF EXISTS chunks_owner_all ON document_chunks;
 CREATE POLICY chunks_owner_all ON document_chunks FOR ALL TO authenticated
-    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()))
-    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()));
+    USING (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text))
+    WITH CHECK (EXISTS (SELECT 1 FROM documents d WHERE d.id = document_id AND d.owner_id = auth.uid()::text));

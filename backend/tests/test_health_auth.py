@@ -76,3 +76,36 @@ def test_unauthenticated_endpoints_rejected(client):
     assert client.post("/api/search", json={"query": "invoice"}).status_code == 401
     assert client.post("/api/ask", json={"question": "total"}).status_code == 401
     assert client.post("/api/documents/upload", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}).status_code == 401
+
+
+def test_string_id_columns_avoid_postgres_uuid_cast_regression():
+    """Live Supabase ID columns are varchar; Uuid() emits ::UUID and breaks db.refresh(user).
+
+    Keep ORM ID/FK columns as String(36) so PostgreSQL binds plain text.
+    """
+    from pathlib import Path
+    from sqlalchemy import String
+    from sqlalchemy.dialects import postgresql
+    from app.db.base import Base
+    from app.db.models import User, new_id
+
+    id_columns = [
+        column
+        for table in Base.metadata.sorted_tables
+        for column in table.columns
+        if column.primary_key or column.foreign_keys
+    ]
+    assert id_columns
+    for column in id_columns:
+        assert isinstance(column.type, String), (column.table.name, column.name, column.type)
+        assert column.type.length == 36, (column.table.name, column.name, column.type.length)
+
+    # PostgreSQL compilation must not append a ::UUID cast to bound ID parameters.
+    stmt = User.__table__.select().where(User.id == "00000000-0000-0000-0000-000000000000")
+    compiled = str(stmt.compile(dialect=postgresql.dialect()))
+    assert "::UUID" not in compiled.upper()
+    assert len(new_id()) == 36
+
+    migration = (Path(__file__).resolve().parents[1] / "migrations" / "001_initial.sql").read_text(encoding="utf-8")
+    assert "UUID PRIMARY KEY" not in migration.upper()
+    assert "VARCHAR(36) PRIMARY KEY" in migration.upper()

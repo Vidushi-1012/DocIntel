@@ -9,7 +9,6 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    Uuid,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -28,7 +27,7 @@ DOCUMENT_STATUSES = ("uploaded", "processing", "review_required", "verified", "f
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
     password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[DateTime] = mapped_column(DateTime, default=utcnow, nullable=False)
@@ -44,8 +43,8 @@ class Document(Base):
         Index("ix_documents_owner_status", "owner_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
-    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     content_type: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -72,8 +71,8 @@ class DocumentPage(Base):
     __tablename__ = "document_pages"
     __table_args__ = (UniqueConstraint("document_id", "page_number", name="uq_document_page"),)
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
-    document_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     extraction_method: Mapped[str] = mapped_column(String(32), nullable=False, default="embedded_text")
@@ -89,8 +88,8 @@ class ProcessingJob(Base):
         Index("ix_jobs_status_next_run", "status", "next_run_at"),
     )
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
-    document_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), default="queued", nullable=False)
     current_stage: Mapped[str] = mapped_column(String(64), default="queued", nullable=False)
     completed_stages: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
@@ -116,8 +115,8 @@ class ExtractedField(Base):
         CheckConstraint("state IN ('extracted','missing','uncertain','inconsistent','verified')", name="ck_field_state"),
     )
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
-    document_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     field_name: Mapped[str] = mapped_column(String(96), nullable=False)
     label: Mapped[str] = mapped_column(String(128), nullable=False)
     ai_value: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -138,15 +137,15 @@ class ExtractedField(Base):
 class VerificationHistory(Base):
     __tablename__ = "verification_history"
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
-    document_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
-    extracted_field_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("extracted_fields.id", ondelete="SET NULL"), nullable=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    extracted_field_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("extracted_fields.id", ondelete="SET NULL"), nullable=True)
     field_name: Mapped[str] = mapped_column(String(96), nullable=False)
     original_ai_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     corrected_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     verification_status: Mapped[str] = mapped_column(String(32), nullable=False)
-    changed_by: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    changed_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[DateTime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
     document: Mapped["Document"] = relationship(back_populates="verification_history")
@@ -160,8 +159,8 @@ class DocumentChunk(Base):
         Index("ix_chunks_document", "document_id"),
     )
 
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
-    document_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
