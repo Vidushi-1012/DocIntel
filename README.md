@@ -56,7 +56,7 @@ DocIntel follows a modular architecture separating the frontend, backend API, do
 
 The following flowchart illustrates how DocIntel processes documents from upload to final verification.
 
-![DocIntel Document Processing Workflow](docs/document-workflow.png)
+![DocIntel Document Processing Workflow](docs/screenshots/document-workflow.png)
 
 ### Processing Stages
 
